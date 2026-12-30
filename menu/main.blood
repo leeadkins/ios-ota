@@ -41,6 +41,7 @@ priv extern service Mac {
     @objc("setMessageText:") fn message(o: Obj, s: Obj)
     @objc("setInformativeText:") fn detail(o: Obj, s: Obj)
     @objc("runModal") fn modal(o: Obj) -> i64
+    @objc("addButtonWithTitle:") fn alert_button(o: Obj, title: Obj) -> Obj
     @objc("activate") fn activate(o: Obj)
     @objc("setDelegate:") fn delegate(obj: Obj, owner: Obj)
     @objc("removeAllItems") fn clear(menu: Obj)
@@ -177,6 +178,7 @@ priv fn render(owner: Obj, menu: Obj) needs { Mac, std.sys.Fs, std.sys.Clock, st
     } else {
         let _ = add(menu,owner,"Start Server",1)
     }
+    management_menu(owner,menu,rows)
     integration_menu(owner,menu)
     let _ = add(menu,owner,"Quit iOS OTA",8)
 }
@@ -315,6 +317,7 @@ pub fn event(raw: u64, sel: u64, sender: u64) {
             return
         }
         let command = Mac.get_tag(item)
+        if command >= 20 { return manage_choice(text(owner,c"otaRoot"),item,command) }
         if command >= 10 && command <= 13 { return install_choice(command) }
         let url = text(owner,c"otaLink")
         if command == 8 {

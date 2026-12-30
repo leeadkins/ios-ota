@@ -1,0 +1,167 @@
+namespace relay
+
+priv fn limit_value(s: str) -> u64 fails { std.sys.IoError } {
+    let n = std.num.parse_u64(s) ?? 0
+    if n < 1 || n > 100 { fail std.sys.io(.Invalid,"Expected a build count from 1 to 100") }
+    n
+}
+
+priv fn retention(root: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists("$root/retention")? { return 10 }
+    limit_value((std.sys.Fs.read_text("$root/retention") ?? "").trim())?
+}
+
+priv fn megabytes(bytes: u64) -> str {
+    let n = bytes / 100000
+    "${n/10}.${n%10} MB"
+}
+
+priv fn usage(rows: Vec<Build>) -> str {
+    let bytes: u64 = 0
+    for b in rows { bytes += b.size }
+    "${rows.len()} saved · ${megabytes(bytes)}"
+}
+
+priv fn expired(b: Build) -> bool needs { std.sys.Clock } {
+    b.expiry <= (std.sys.Clock.wall().ns / 1000000000).to_f64()
+}
+
+priv fn selection(rows: Vec<Build>, action: str, value: str) -> Vec<str>
+    needs { std.sys.Clock } fails { std.sys.IoError } {
+    let ids: Vec<str> = []
+    let keep = if action == "keep" || action == "retention" { limit_value(value)? } else { 0 }
+    if action == "delete" && (value.len() < 8 || value.len() > 64 || !std.enc.is_lower_hex(value)) {
+        fail std.sys.io(.Invalid,"Use at least 8 hexadecimal digits from ios-ota list")
+    }
+    for i in 0..rows.len() {
+        let b = rows[i]
+        let remove = match action {
+            "delete" => b.id.starts_with(value)
+            "expired" => expired(b)
+            "clear" => true
+            "keep" | "retention" => i >= keep
+            _ => false
+        }
+        if remove { ids.push(b.id.clone()) }
+    }
+    if action == "delete" && ids.len() != 1 { fail std.sys.io(.Invalid,"No unique match. Check ios-ota list.") }
+    ids
+}
+
+// Only use IDs from validated records, under the same lock used by save.
+priv fn remove_builds(root: str, ids: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for id in ids {
+        let base = "$root/$id"
+        if std.sys.Fs.exists("$base.ipa")? { std.sys.Fs.remove("$base.ipa")? }
+        std.sys.Fs.remove("$base.json")?
+    }
+}
+
+priv fn cleanup(root: str, action: str, value: str, preview: Option<Vec<str>>) -> u64
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.with_lock("$root/lock",.Exclusive) {
+        let ids = selection(records(root),action,value)?
+        if preview is .Some(expected) {
+            if ids.len() != expected.len() || ids.any({ id => !expected.contains(id) }) {
+                fail std.sys.io(.Invalid,"Library changed. Review the selection again.")
+            }
+        }
+        remove_builds(root,ids)?
+        if action == "retention" { std.sys.Fs.write_atomic("$root/retention","$value\n")? }
+        ids.len()
+    }?
+}
+
+priv fn manage_cli(args: Vec<str>, root: str)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Random } fails { std.sys.IoError } {
+    let cmd = args[0]
+    if (cmd == "list" || cmd == "--list") && args.len() == 1 {
+        let rows = records(root)
+        let n = retention(root)?
+        std.sys.Stdio.write_out("${usage(rows)} · Keep $n\n")?
+        for b in rows {
+            let status = if expired(b) { " · Expired" } else { "" }
+            std.sys.Stdio.write_out("${b.id}  ${stamp(b.saved)}  ${b.title} ${b.version} (${b.build})  ${b.label} · ${megabytes(b.size)}$status\n")?
+        }
+        return
+    }
+    let action = if cmd == "prune" && args.len() == 2 && args[1] == "--expired" { "expired" }
+        else if cmd == "prune" && args.len() == 3 && args[1] == "--keep" { "keep" }
+        else if cmd == "clear" && args.len() == 2 && args[1] == "--yes" { "clear" }
+        else if (cmd == "delete" || cmd == "retention") && args.len() == 2 { cmd.clone() }
+        else { fail std.sys.io(.Invalid,"See --help. To remove all saved builds use clear --yes.") }
+    let value = args[args.len()-1]
+    if action == "retention" { init_store(root)? }
+    let count = cleanup(root,action,value,.None)?
+    std.sys.Stdio.write_out("Removed $count saved builds.\n")?
+    if action == "retention" { std.sys.Stdio.write_out("Keeping the newest $value builds.\n")? }
+}
+
+priv fn management_menu(owner: Obj, menu: Obj, rows: Vec<Build>) needs { Mac, std.sys.Fs, std.sys.Clock } {
+    let parent = add(menu,owner,"Manage Builds",0)
+    let sub = Mac.autorelease(Mac.new(Mac.menu()))
+    Mac.submenu(parent,sub)
+    let _ = add(sub,owner,usage(rows),0)
+    let current = retention(text(owner,c"otaRoot")) ?? 0
+    let title = if current == 0 { "Fix Retention Limit" } else { "Keep Latest · $current" }
+    let limit = add(sub,owner,title,0)
+    let options = Mac.autorelease(Mac.new(Mac.menu()))
+    Mac.submenu(limit,options)
+    for n in [1u64,3u64,5u64,10u64,20u64,50u64,100u64] {
+        let choice = add(options,owner,if current == n { "✓ $n" } else { "$n" },23)
+        Mac.represent(choice,ns("$n"))
+    }
+    if rows.is_empty() { return }
+    let individual = add(sub,owner,"Delete Build",0)
+    let builds = Mac.autorelease(Mac.new(Mac.menu()))
+    Mac.submenu(individual,builds)
+    let count: u64 = 0
+    for b in rows {
+        if expired(b) { count += 1 }
+        let item = add(builds,owner,"${b.label}…",20)
+        Mac.subtitle(item,ns("${b.title} (${b.build}) · ${stamp(b.saved)} · ${megabytes(b.size)} · #${b.id[0..8]}"))
+        Mac.represent(item,ns(b.id))
+    }
+    Mac.append(sub,Mac.separator(Mac.item()))
+    let _ = add(sub,owner,"Remove Expired ($count)…",if count == 0 { 0 } else { 21 })
+    let _ = add(sub,owner,"Clear All Builds…",22)
+}
+
+priv fn confirm_cleanup(root: str, item: Obj, command: i64) needs { Mac, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let action = match command { 20 => "delete", 21 => "expired", 22 => "clear", _ => "retention" }
+    let value = if Mac.represented(item) is .Some(v) { Mac.utf8(v) ?? "" } else { "" }
+    let rows = records(root)
+    let ids = selection(rows,action,value)?
+    if !ids.is_empty() {
+        let alert = Mac.autorelease(Mac.new(Mac.alert()))
+        let title = match command {
+            20 => "Delete this build?"
+            21 => "Remove expired builds?"
+            22 => "Clear all saved builds?"
+            _ => "Keep only the newest $value builds?"
+        }
+        let details = "Permanently delete ${ids.len()} saved builds from this Mac. The library bookmark will still work."
+        if command == 20 {
+            for b in rows {
+                if b.id == value { details = "${b.label}\n${b.title} ${b.version} (${b.build}) · #${b.id[0..8]}\nThis cannot be undone." }
+            }
+        }
+        Mac.message(alert,ns(title))
+        Mac.detail(alert,ns(details))
+        let _ = Mac.alert_button(alert,ns("Cancel"))
+        let _ = Mac.alert_button(alert,ns("Delete"))
+        Mac.activate(Mac.shared(Mac.application()))
+        if Mac.modal(alert) != 1001 { return }
+    }
+    let _ = cleanup(root,action,value,.Some(ids))?
+}
+
+priv fn manage_choice(root: str, item: Obj, command: i64) needs { Mac, std.sys.Fs, std.sys.Clock } {
+    if (try confirm_cleanup(root,item,command)) is .Err(e) {
+        let alert = Mac.autorelease(Mac.new(Mac.alert()))
+        Mac.message(alert,ns("Could not finish updating the library"))
+        Mac.detail(alert,ns(e.path))
+        Mac.activate(Mac.shared(Mac.application()))
+        let _ = Mac.modal(alert)
+    }
+}

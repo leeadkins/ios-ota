@@ -1,6 +1,6 @@
 ---
 name: ios-ota
-description: Package, check, save, or privately deliver a signed iOS device build to a physical iPhone or iPad over Tailscale. Use for remote phone installs, temporary Safari links, and the iOS OTA build library. Excludes simulator previews, debugging sessions, TestFlight, and explicit AXe distribution.
+description: Manage saved builds, prune the local library, or package, check, save and privately deliver a signed iOS device build to a physical iPhone or iPad over Tailscale. Use for remote phone installs, temporary Safari links, and the iOS OTA build library. Excludes simulator previews, debugging sessions, TestFlight, and explicit AXe distribution.
 ---
 
 Run on the Mac that owns the intended checkout. Use `ios-ota` or `~/.local/bin/ios-ota`. If missing, use Agent Integration in the iOS OTA menu bar app. The app, CLI and skill are distributed together.
@@ -15,8 +15,12 @@ Run on the Mac that owns the intended checkout. Use `ios-ota` or `~/.local/bin/i
 
 - Check only: `ios-ota /path/to/Example.app --check`. This verifies the packaged signature and profiles locally.
 - Temporary install: `ios-ota --workspace Example.xcworkspace --minutes 120` or `ios-ota /path/to/Example.app`. Keep the foreground process running in a long-lived session. Wait for the verified HTTPS link. Stop just that session with Ctrl-C. Do not save the build unless requested.
-- Save for later: `ios-ota /path/to/Example.app --save "Branch · short description"`. Confirm with `ios-ota --list`. Saving retains the last ten distinct IPA digests across apps and makes the build available immediately if the library is running.
+- Save for later: `ios-ota /path/to/Example.app --save "Branch · short description"`. Confirm with `ios-ota --list`. Saving applies the configured retention limit across apps (default ten distinct IPAs) and makes the build available immediately if the library is running.
 - For requested library access, use the menu bar app and existing bookmark. Launch the installed app if needed. Respect manual pause. Alternatively use `ios-ota --library --minutes 120` if the app is not serving. Never run competing library servers or reset other Serve routes.
+
+## Manage saved builds locally
+
+Run `ios-ota list` before and after cleanup. Only delete builds or change retention when requested. Use `ios-ota delete ID` with the full ID from the list for one build. Use `ios-ota prune --expired` for expired profiles or `ios-ota prune --keep N` for one-time pruning across apps. Use `ios-ota retention N` only for a persistent change. It prunes immediately and on future saves (1–100). Reserve `ios-ota clear --yes` for explicitly clearing all saved builds. Deletion is permanent and preserves the library bookmark.
 
 ## Hand off privately
 

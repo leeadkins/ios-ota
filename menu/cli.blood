@@ -7,7 +7,12 @@ priv const HELP: str = """
     ios-ota --workspace WORKSPACE [--minutes N]
     ios-ota APP --check                        Package and verify locally
     ios-ota APP --save LABEL                   Save to the build library
-    ios-ota --list                             List saved builds
+    ios-ota list | --list                      Show IDs, sizes and retention
+    ios-ota delete ID                          Delete by unique ID prefix (8+ digits)
+    ios-ota prune --expired                    Remove expired builds
+    ios-ota prune --keep N                     Keep newest N once (1–100)
+    ios-ota retention N                        Keep newest N now and on save (1–100)
+    ios-ota clear --yes                        Delete all saved builds
     ios-ota --library [--minutes N]             Serve the saved library
     ios-ota --install cli|codex|claude|all     Link bundled integrations
     ios-ota                                    Launch the menu bar app
@@ -82,9 +87,9 @@ priv fn lifetime(args: Vec<str>, i: u64) -> u64 fails { std.sys.IoError } {
 priv fn cli(args: Vec<str>, home: str, root: str)
     needs { Mac, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Signals }
     fails { std.sys.IoError } {
-    if args.len() == 1 && args[0] == "--list" {
-        for b in records(root) { std.sys.Stdio.write_out("${stamp(b.saved)}  ${b.title} ${b.version} (${b.build})  ${b.label}\n")? }
-        return
+    let commands: Vec<str> = ["--list","list","clear","delete","prune","retention"]
+    if commands.contains(args[0]) {
+        return manage_cli(args,root)?
     }
     if args[0] == "--help" || args[0] == "-h" { return std.sys.Stdio.write_out("$HELP\n")? }
     if args[0] == "--install" && args.len() == 2 {

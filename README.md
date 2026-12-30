@@ -38,6 +38,21 @@ Open **Show QR Code** in the menu bar and bookmark the page on your phone. Refre
 
 An explicit .app path works in place of `--workspace Example.xcworkspace` for all build operations. Workspace lookup requires exactly one Debug-iphoneos product in the matching default DerivedData folder. Check that it contains your intended changes. The CLI packages an existing device build and verifies its signature, profile expiration and common device coverage after extraction. It doesn't compile your project or attach a debugger.
 
+### Manage saved builds
+
+Open **Manage Builds** on the Mac to see total IPA size, delete a single build, remove expired builds, clear the library or change **Keep Latest**. The menu asks before deleting. The phone page has no management controls.
+
+| Command | Effect |
+| --- | --- |
+| `ios-ota list` or `ios-ota --list` | Show IDs, dates, sizes, expired profiles and the current limit. |
+| `ios-ota delete ID` | Delete one build using its full ID or a unique prefix of at least eight lowercase hex digits. |
+| `ios-ota prune --expired` | Delete builds whose provisioning profiles have expired. |
+| `ios-ota prune --keep 3` | Keep the newest three across all apps once. |
+| `ios-ota retention 5` | Keep the newest five now and after each save. |
+| `ios-ota clear --yes` | Delete all saved builds. |
+
+Counts range from 1 to 100. CLI deletions are immediate and permanent. Removing a build breaks its install link but preserves the library bookmark, retention setting and apps already installed on devices.
+
 ## Agent integration
 
 Choose **Agent Integration** in the menu bar, or run the bundled executable directly.
@@ -58,7 +73,7 @@ Both agents use [one skill](skills/ios-ota/SKILL.md). Restart the agent after in
 
 - The server listens on IPv4 loopback. A foreground Tailscale Serve process exposes private HTTPS on port 10443 for the library. Temporary sessions choose a separate port. Access depends on tailnet rules. Never enable public Funnel for these routes.
 - Treat links and QR codes as credentials. Anyone with network access and the link can download the IPA, including embedded profile information. The library link covers future builds. Keep it out of logs, screenshots, source and issues.
-- The library keeps the ten most recently saved distinct IPAs under `~/Library/Application Support/ios-ota`. Saving the same bytes refreshes the label and date. To invalidate a bookmark, stop all library servers, move the store's `key` file aside and restart. Use `IOS_OTA_STORE` to select an isolated directory.
+- By default the library keeps the ten most recently saved distinct IPAs under `~/Library/Application Support/ios-ota`. Saving the same bytes refreshes the label and date. To invalidate a bookmark, stop all library servers, move the store's `key` file aside and restart. Use `IOS_OTA_STORE` to select an isolated directory.
 - Reinstalling a bundle ID can replace your current app. Older builds may be incompatible with newer local data. A successful HTTPS check confirms delivery from the Mac. Confirm installation separately on the device.
 
 ## Development
@@ -76,6 +91,7 @@ Optional integration tests require Node 22+. Preview uses playwright-core and We
 
 ```sh
 bin="build/iOS OTA.app/Contents/MacOS/ios-ota"
+node tests/cleanup.cjs
 node tests/preview.cjs "$bin"
 node tests/delivery.cjs "$bin"
 node tests/temporary.cjs "$bin" /path/to/Example.app expiry
