@@ -20,10 +20,26 @@ priv extern service Mac {
     @objc("addRepresentation:") fn add_rep(image: Obj, rep: Obj)
     @objc_class("NSImageView") fn view_cls() -> Obj
     @objc("imageViewWithImage:") fn view(cls: Obj, image: Obj) -> Obj
+    @objc_class("NSWindow") fn window() -> Obj
+    @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(o: Obj, move bounds: Rect, style: u64, backing: u64, deferred: u8) -> Obj
+    @objc("setReleasedWhenClosed:") fn release_on_close(o: Obj, flag: u8)
+    @objc("setTitle:") fn title(o: Obj, title: Obj)
+    @objc("setContentView:") fn content(o: Obj, view: Obj)
+    @objc("setFrameSize:") fn frame_size(o: Obj, move size: Size)
+    @objc("setLevel:") fn level(o: Obj, n: i64)
+    @objc("center") fn center(o: Obj)
+    @objc("orderFrontRegardless") fn front(o: Obj)
+    @objc("close") fn close(o: Obj)
+    @objc_class("CIColor") fn color() -> Obj
+    @objc("whiteColor") fn white(cls: Obj) -> Obj
+    @objc_class("CIImage") fn ci_image() -> Obj
+    @objc("imageWithColor:") fn solid(cls: Obj, color: Obj) -> Obj
+    @objc("imageByCroppingToRect:") fn crop(o: Obj, move bounds: Rect) -> Obj
+    @objc("imageByCompositingOverImage:") fn over(o: Obj, background: Obj) -> Obj
+    @objc("performSelector:withObject:afterDelay:") fn later(o: Obj, sel: u64, arg: Obj, delay: f64)
     @objc_class("NSAlert") fn alert() -> Obj
     @objc("setMessageText:") fn message(o: Obj, s: Obj)
     @objc("setInformativeText:") fn detail(o: Obj, s: Obj)
-    @objc("setAccessoryView:") fn accessory(o: Obj, view: Obj)
     @objc("runModal") fn modal(o: Obj) -> i64
     @objc("activate") fn activate(o: Obj)
     @objc("setDelegate:") fn delegate(obj: Obj, owner: Obj)
@@ -67,6 +83,9 @@ priv extern service Mac {
     @objc("initWithData:encoding:") fn decode(obj: Obj, data: Obj, enc: u64) -> Option<Obj>
     @objc("autorelease") fn autorelease(obj: Obj) -> Obj
     @objc_class("NSImage") fn image() -> Obj
+    @objc("imageNamed:") fn named(cls: Obj, name: Obj) -> Option<Obj>
+    @objc("setTemplate:") fn template_image(image: Obj, flag: u8)
+    @objc("setAccessibilityDescription:") fn describe(image: Obj, label: Obj)
     @objc("imageWithSystemSymbolName:accessibilityDescription:") fn icon(cls: Obj, name: Obj, label: Obj) -> Obj
     @objc("setImage:") fn set_icon(btn: Obj, icon: Obj)
     @objc_class("NSTimer") fn timer() -> Obj
@@ -175,11 +194,21 @@ priv fn awake(owner: Obj, enabled: bool) needs { Mac } {
 priv fn state(owner: Obj, message: str, icon: str) needs { Mac } {
     set(owner,c"otaMessage",.Some(ns(message)))
     if get(owner,c"otaStatus") is .Some(item) {
-        Mac.set_icon(Mac.button(item),Mac.icon(Mac.image(),ns(icon),ns("iOS OTA")))
+        if icon == "OTAMarkTemplate" {
+            if Mac.named(Mac.image(),ns(icon)) is .Some(mark) {
+                Mac.template_image(mark,1)
+                Mac.describe(mark,ns("iOS OTA"))
+                Mac.set_icon(Mac.button(item),mark)
+                return
+            }
+        }
+        let fallback = if icon == "OTAMarkTemplate" { "iphone.radiowaves.left.and.right" } else { icon.clone() }
+        Mac.set_icon(Mac.button(item),Mac.icon(Mac.image(),ns(fallback),ns("iOS OTA")))
     }
 }
 
 priv fn shutdown(owner: Obj) needs { Mac } {
+    close_qr(owner)
     awake(owner,false)
     for key in [c"otaProxy",c"otaServer"] {
         if get(owner,key) is .Some(task) {
@@ -263,6 +292,11 @@ pub fn event(raw: u64, sel: u64, sender: u64) {
         let item = Obj { raw: sender }
         if sel == Mac.selector(c"menuNeedsUpdate:") { return render(owner,item) }
         if sel == Mac.selector(c"applicationWillTerminate:") { return shutdown(owner) }
+        if sel == Mac.selector(c"showQR:") {
+            let link = text(owner,c"otaLink")
+            if !link.is_empty() { qr(owner,link) }
+            return
+        }
         if sel == Mac.selector(c"tick:") {
             if get(owner,c"otaServer") is .Some(child) {
                 if get(owner,c"otaProxy") is .Some(proxy) {
@@ -273,7 +307,7 @@ pub fn event(raw: u64, sel: u64, sender: u64) {
                         // Verify TLS without putting the private path in argv.
                         let origin = text(owner,c"otaOrigin")
                         if ready(origin) {
-                            state(owner,"Online · Tailscale","iphone.radiowaves.left.and.right")
+                            state(owner,"Online · Tailscale","OTAMarkTemplate")
                         }
                     }
                 }
@@ -296,7 +330,8 @@ pub fn event(raw: u64, sel: u64, sender: u64) {
             let suffix = if Mac.represented(item) is .Some(value) { Mac.utf8(value) ?? "" } else { "" }
             let _ = Mac.open(Mac.shared_space(Mac.workspace()),Mac.as_url(Mac.url(),ns("$url$suffix")))
         } else if command == 5 && !url.is_empty() {
-            qr(url)
+            // Present after AppKit finishes tracking the status menu.
+            Mac.later(owner,Mac.selector(c"showQR:"),owner,0.0)
         } else if command == 4 && !url.is_empty() {
             let pb = Mac.general(Mac.pasteboard())
             let _ = Mac.erase(pb)
@@ -310,7 +345,7 @@ priv fn desktop(root: str) needs { Mac, std.sys.Process, std.sys.Fs } {
     defer Mac.drain(pool)
     let app = Mac.shared(Mac.application())
     let cls = Mac.subclass(Mac.object(), c"OTAMenuHost", 0)
-    for name in [c"choose:",c"menuNeedsUpdate:",c"applicationWillTerminate:",c"tick:"] {
+    for name in [c"choose:",c"showQR:",c"menuNeedsUpdate:",c"applicationWillTerminate:",c"tick:"] {
         let ok = Mac.method(cls, Mac.selector(name), Mac.callback(), c"v@:@")
         assert ok != 0
     }
@@ -352,17 +387,44 @@ priv struct Size { w: f64, h: f64 }
 @repr(C) @derive(Copy)
 priv struct Matrix { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
 
-priv fn qr(url: str) needs { Mac } {
+@repr(C) @derive(Copy)
+priv struct Rect { x: f64, y: f64, w: f64, h: f64 }
+
+priv fn close_qr(owner: Obj) needs { Mac } {
+    if get(owner,c"otaQRWindow") is .Some(window) {
+        Mac.close(window)
+        set(owner,c"otaQRWindow",.None)
+    }
+}
+
+priv fn qr(owner: Obj, url: str) needs { Mac } {
+    close_qr(owner)
     let filter = Mac.filter(Mac.filter_cls(),ns("CIQRCodeGenerator"))
     Mac.put(filter,Mac.encode(ns(url),4),ns("inputMessage"))
-    let scaled = Mac.transform(Mac.output_image(filter), Matrix { a:5.0,b:0.0,c:0.0,d:5.0,tx:0.0,ty:0.0 })
-    let rep = Mac.rep(Mac.rep_cls(),scaled)
-    let image = Mac.autorelease(Mac.init_image(Mac.alloc(Mac.image()),Mac.size(rep)))
+    let code = Mac.output_image(filter)
+    // Keep modules on whole pixels with a four-module white quiet zone.
+    let modules = Mac.size(Mac.rep(Mac.rep_cls(),code)).w
+    let scale = if modules <= 49.0 { 6.0 } else { 4.0 }
+    let side = (modules + 8.0) * scale
+    let bounds = Rect { x:0.0, y:0.0, w:side, h:side }
+    let scaled = Mac.transform(code,Matrix { a:scale,b:0.0,c:0.0,d:scale,tx:4.0*scale,ty:4.0*scale })
+    let white = Mac.solid(Mac.ci_image(),Mac.white(Mac.color()))
+    let rep = Mac.rep(Mac.rep_cls(),Mac.crop(Mac.over(scaled,white),bounds))
+    let size = Size { w:side, h:side }
+    let image = Mac.autorelease(Mac.init_image(Mac.alloc(Mac.image()),size))
     Mac.add_rep(image,rep)
-    let alert = Mac.autorelease(Mac.new(Mac.alert()))
-    Mac.message(alert,ns("Open Build Library"))
-    Mac.detail(alert,ns("Scan with your iPhone on Tailscale. Keep this code private."))
-    Mac.accessory(alert,Mac.view(Mac.view_cls(),image))
+    let view = Mac.view(Mac.view_cls(),image)
+    Mac.frame_size(view,size)
+
+    // Titled, closable, buffered floating window. The owner retains it until
+    // the next presentation or server shutdown, including after a manual close.
+    let window = Mac.autorelease(Mac.init_window(Mac.alloc(Mac.window()),bounds,3,2,0))
+    Mac.release_on_close(window,0)
+    set(owner,c"otaQRWindow",.Some(window))
+    Mac.title(window,ns("Build Library · Scan with iPhone"))
+    Mac.content(window,view)
+    Mac.level(window,3)
+    Mac.center(window)
     Mac.activate(Mac.shared(Mac.application()))
-    let _ = Mac.modal(alert)
+    Mac.front(window)
 }

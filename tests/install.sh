@@ -20,5 +20,8 @@ done
 "$HOME/.local/bin/ios-ota" --help | grep -q 'Temporary install'
 test ! -e "$HOME/Library/Application Support/ios-ota"
 if "$bin" --library --minutes 0 >/dev/null 2>&1; then exit 1; fi
+icon=$(plutil -extract CFBundleIconFile raw -o - "$app/Contents/Info.plist")
+cmp assets/AppIcon.icns "$app/Contents/Resources/$icon"
+cmp assets/OTAMarkTemplate.pdf "$app/Contents/Resources/OTAMarkTemplate.pdf"
 codesign --verify --deep --strict "$app"
 printf 'Bundle, installation, collision and idempotency checks passed.\n'
