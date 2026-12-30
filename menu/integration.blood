@@ -1,0 +1,75 @@
+namespace relay
+
+// Symlinks track bundle upgrades without copying divergent skill versions.
+priv fn destination(home: str, kind: i64) -> str {
+    match kind {
+        10 => "$home/.local/bin/ios-ota"
+        11 => "$home/.agents/skills/ios-ota"
+        _ => "$home/.claude/skills/ios-ota"
+    }
+}
+
+priv fn source(exe: str, kind: i64) -> str {
+    if kind == 10 { return exe.clone() }
+    let bin = std.path.parent(exe) ?? ""
+    let contents = std.path.parent(bin) ?? ""
+    "$contents/Resources/skills/ios-ota"
+}
+
+priv fn linked(home: str, exe: str, kind: i64) -> bool needs { std.sys.Fs } {
+    (std.sys.Fs.read_link(destination(home,kind)) ?? "") == source(exe,kind)
+}
+
+priv fn integrate(home: str, exe: str, kind: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !home.starts_with("/") || !exe.ends_with(".app/Contents/MacOS/ios-ota") {
+        fail std.sys.io(.Invalid,"Install from the application bundle")
+    }
+    let skill = source(exe,11)
+    if !std.sys.Fs.exists("$skill/SKILL.md")? { fail std.sys.io(.Invalid,"Missing bundled skill") }
+    // Check every destination first. Never replace unrelated files or links.
+    for i in [10i64,11i64,12i64] {
+        if (kind != 13 && kind != i) || linked(home,exe,i) { continue }
+        let path = destination(home,i)
+        if std.sys.Fs.exists(path)? || (try std.sys.Fs.read_link(path)).is_ok() {
+            fail std.sys.io(.Invalid,"Existing path left untouched: $path")
+        }
+    }
+    for i in [10i64,11i64,12i64] {
+        if (kind != 13 && kind != i) || linked(home,exe,i) { continue }
+        let path = destination(home,i)
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "")?
+        std.sys.Fs.symlink(source(exe,i),path)?
+    }
+}
+
+priv fn integration_menu(owner: Obj, menu: Obj) needs { Mac, std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let exe = std.sys.Process.self_path() ?? ""
+    let parent = add(menu,owner,"Agent Integration",0)
+    let sub = Mac.autorelease(Mac.new(Mac.menu()))
+    for i in [10i64,11i64,12i64] {
+        let label = match i { 10 => "CLI", 11 => "Codex", _ => "Claude Code" }
+        if linked(home,exe,i) {
+            let _ = add(sub,owner,"✓ $label",0)
+        } else {
+            let _ = add(sub,owner,"Install $label",i)
+        }
+    }
+    Mac.append(sub,Mac.separator(Mac.item()))
+    let _ = add(sub,owner,"Install All",13)
+    Mac.submenu(parent,sub)
+}
+
+priv fn install_choice(kind: i64) needs { Mac, std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let result = try integrate(std.sys.Env.var("HOME") ?? "",std.sys.Process.self_path() ?? "",kind)
+    let alert = Mac.autorelease(Mac.new(Mac.alert()))
+    if result is .Err(e) {
+        Mac.message(alert,ns("Could not install integration"))
+        Mac.detail(alert,ns(e.path))
+    } else {
+        Mac.message(alert,ns("Integration installed"))
+        Mac.detail(alert,ns("Restart your agent to load new skills. The CLI uses ~/.local/bin. Links follow app updates."))
+    }
+    Mac.activate(Mac.shared(Mac.application()))
+    let _ = Mac.modal(alert)
+}

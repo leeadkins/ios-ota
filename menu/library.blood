@@ -1,0 +1,160 @@
+namespace relay
+
+@derive(std.Json)
+priv struct Build {
+    id: str
+    label: str
+    saved: f64
+    size: u64
+    title: str
+    bundle: str
+    version: str
+    build: str
+    expiry: f64
+}
+
+priv fn records(root: str) -> Vec<Build> needs { std.sys.Fs } {
+    let rows: Vec<Build> = []
+    for entry in std.sys.Fs.list(root) ?? [] {
+        if !entry.name.ends_with(".json") { continue }
+        let data = std.sys.Fs.read_text("$root/${entry.name}") ?? ""
+        if (try std.json.decode<Build>(data)) is .Ok(row) {
+            if row.id.len() == 64 && std.enc.is_lower_hex(row.id) && entry.name == "${row.id}.json" {
+                rows.push(move row)
+            }
+        }
+    }
+    rows.sort_by { a,b => if a.saved > b.saved { .Less } else if a.saved < b.saved { .Greater } else { .Equal } }
+    rows
+}
+
+priv fn escape(s: str) -> str {
+    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+}
+
+priv fn manifest(b: Build, base: str) -> str {
+    """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict><key>items</key><array><dict>
+    <key>assets</key><array><dict><key>kind</key><string>software-package</string>
+    <key>url</key><string>${escape(base)}${b.id}/app.ipa</string></dict></array>
+    <key>metadata</key><dict><key>kind</key><string>software</string>
+    <key>title</key><string>${escape(b.title)}</string>
+    <key>bundle-identifier</key><string>${escape(b.bundle)}</string>
+    <key>bundle-version</key><string>${escape(b.build)}</string></dict>
+    </dict></array></dict></plist>
+    """
+}
+
+priv fn stamp(saved: f64) -> str needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: saved.to_i64() * 1000000000 }
+    let offset = std.sys.Clock.zone_offset(t) ?? 0
+    std.time.format_civil(std.time.utc(std.time.Timestamp { ns: t.ns + offset * 1000000000 }), "%b %d, %Y · %H:%M")
+}
+
+// The first eight hexadecimal digits identify the IPA, even when versions repeat.
+priv fn page(rows: Vec<Build>, base: str, focus: str, now: f64) -> str needs { std.sys.Clock } {
+    let out = header()
+    if !focus.is_empty() { out.push("<a class=back href='${escape(base)}'>← All builds</a>") }
+    let count: u64 = 0
+    for b in rows {
+        if !focus.is_empty() && focus != b.id { continue }
+        count += 1
+        let number = if count < 10 { "0$count" } else { "$count" }
+        let url = ""
+        std.enc.push_percent(mut url,"${base}${b.id}/manifest.plist",.Component)
+        let action = if now < b.expiry {
+            "<a class=install aria-label='Install ${escape(b.title)} build ${escape(b.build)}' href='itms-services://?action=download-manifest&amp;url=$url'>Install<svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' aria-hidden='true'><path d='M12 2v14m-6-6 6 6 6-6M3 17v5h18v-5'/></svg></a>"
+        } else { "<span class=expired>Profile expired</span>" }
+        let heading = if !focus.is_empty() { "Build" } else if count == 1 { "Latest" } else { "Archive" }
+        let hash = b.id[0..std.num.min(b.id.len(),8)]
+        let tenths = b.size / 100000
+        out.push("""
+            <article>
+              <div class=index><span>$number / $heading</span><time>${stamp(b.saved)}</time></div>
+              <div class=body>
+                <div><h2>${escape(b.title)}</h2><p>${escape(b.label)}</p></div>
+                <div class=spec><span>v${escape(b.version)} / ${escape(b.build)}</span><span>${tenths/10}.${tenths%10} MB</span><span title="IPA SHA-256">#$hash</span></div>
+                $action
+              </div>
+            </article>
+            """)
+    }
+    if count == 0 { out.push("<article><h2>No builds saved yet</h2><p>Save a device build on your Mac, then refresh this page.</p></article>") }
+    out.push("<footer>Install in Safari over Tailscale. Older builds may affect your app data.</footer></main></html>")
+    out
+}
+
+priv fn header() -> str {
+    """
+    <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#090909"><title>Build Library</title>
+    <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#090909;color:#f4f4f2;font:16px/1.3 "Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+    main{max-width:980px;padding:calc(22px + env(safe-area-inset-top)) max(20px,5vw) 48px;margin:auto}
+    nav,.index,.spec,.install,.expired{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    nav,.index,.spec,.back{font:12px/1.4 "SFMono-Regular",Menlo,monospace;letter-spacing:.02em}
+    nav,.index,.back{text-transform:uppercase;letter-spacing:.065em;font-size:11px}
+    nav{color:#b0b0af}
+    .brand{display:flex;align-items:center;gap:10px;color:#fafaf8;font:700 17px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.04em;text-transform:none}
+    h1,h2,p{margin:0;overflow-wrap:anywhere}
+    h1{font-size:clamp(44px,14vw,94px);line-height:1;letter-spacing:-.056em;font-weight:500;margin:54px 0 28px}
+    article{border-top:1px solid #494949;padding:17px 0 30px}
+    article:first-of-type{border-color:#eee}
+    .index{color:#999;margin-bottom:16px;flex-wrap:wrap}
+    article:first-of-type .index span{color:#fff}
+    h2{font-size:30px;line-height:1.1;letter-spacing:-.04em;font-weight:500}
+    p{color:#c4c4c4;letter-spacing:-.015em;margin:6px 0 0}
+    .spec{color:#aaa;flex-wrap:wrap;margin:16px 0;overflow-wrap:anywhere}
+    .install,.expired{height:48px;padding:0 15px;text-decoration:none;font-size:17px;font-weight:500;letter-spacing:-.025em;color:#fff;border:1px solid #626262}
+    article:first-of-type .install{background:#f5f5f2;color:#090909;border-color:#f5f5f2}
+    .expired{color:#aaa;border-color:#3b3b3b;border-style:dashed}
+    .install:active,article:first-of-type .install:active{background:#bfbfba;color:black}
+    .back{display:inline-block;padding:12px 0 20px;color:#eee;text-decoration:none}
+    footer{border-top:1px solid #494949;color:#959595;font-size:13px;line-height:1.45;padding-top:16px;text-wrap:pretty}
+    @media(max-width:360px){main{padding-inline:16px}.spec,.index{font-size:10px}}
+    @media(min-width:740px){
+      main{padding-inline:44px}h1{margin:84px 0 48px}
+      .body{display:grid;grid-template-columns:minmax(0,1fr) 155px 160px;gap:22px;align-items:center}
+      .spec{margin:0;display:grid;gap:3px}.index{margin-bottom:22px}h2{font-size:36px}
+      .install:hover,article:first-of-type .install:hover{color:black;background:#ccc}
+    }
+    </style>
+    <main><nav><span class=brand><svg width="37" height="22" viewBox="0 0 37 22" fill="currentColor" aria-hidden="true"><path d="M0 22 11 0h6L6 22zm10 0L21 0h6L16 22zm10 0L31 0h6L26 22z"/></svg>iOS OTA</span><span>Private / Tailscale</span></nav>
+    <h1>Build library</h1>
+    """
+}
+test "install links are encoded and text is escaped" {
+    provide { std.sys.Host } {
+        let row = Build {id:"abc",title:"Example & Test",label:"<script>",version:"1",build:"23",
+            bundle:"local.example",size:10100000,saved:1798384957.0,expiry:2000000000.0}
+        let base = "https://test.invalid/private/"
+        assert manifest(row,base).contains("Example &amp; Test")
+        let rows: Vec<Build> = [row]
+        let html = page(rows,base,"",1900000000.0)
+        assert html.contains("&lt;script&gt;")
+        assert !html.contains("<script>")
+        assert html.contains("private%2Fabc%2Fmanifest.plist")
+        assert html.contains("10.1 MB")
+        let expired = page(rows,base,"",2000000000.0)
+        assert !expired.contains("itms-services:")
+        assert expired.contains("Profile expired")
+    }
+}
+
+test "empty library is usable before the first publish" {
+    provide { std.sys.Host } {
+        let html = page([],"https://test.invalid/private/","",0.0)
+        assert html.contains("No builds saved yet")
+        assert !html.contains("itms-services:")
+    }
+}
+
+test "only a running tailnet produces an installation host" {
+    let dns = r#"{"BackendState":"Running","Self":{"DNSName":"demo.tailnet.ts.net."}}"#
+    assert (hostname(dns) ?? "") == "demo.tailnet.ts.net"
+    assert (hostname(dns.replace("Running","Stopped")) ?? "") == ""
+    assert (hostname(dns.replace(".ts.net.",".invalid.")) ?? "") == ""
+}

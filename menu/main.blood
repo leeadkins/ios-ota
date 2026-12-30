@@ -1,0 +1,368 @@
+namespace relay
+
+@repr(transparent) @derive(Copy)
+priv struct Obj { priv raw: u64 }
+
+priv extern service Mac {
+    @objc_class("NSFileHandle") fn file_handle() -> Obj
+    @objc("fileHandleWithNullDevice") fn null_device(cls: Obj) -> Obj
+    @objc("setSubmenu:") fn submenu(item: Obj, menu: Obj)
+    @objc_class("CIFilter") fn filter_cls() -> Obj
+    @objc("filterWithName:") fn filter(cls: Obj,name: Obj) -> Obj
+    @objc("dataUsingEncoding:") fn encode(s: Obj, enc: u64) -> Obj
+    @objc("setValue:forKey:") fn put(o: Obj, value: Obj, key: Obj)
+    @objc("outputImage") fn output_image(o: Obj) -> Obj
+    @objc("imageByApplyingTransform:") fn transform(o: Obj, move matrix: Matrix) -> Obj
+    @objc_class("NSCIImageRep") fn rep_cls() -> Obj
+    @objc("imageRepWithCIImage:") fn rep(cls: Obj, image: Obj) -> Obj
+    @objc("size") fn size(o: Obj) -> Size
+    @objc("initWithSize:") fn init_image(o: Obj, move size: Size) -> Obj
+    @objc("addRepresentation:") fn add_rep(image: Obj, rep: Obj)
+    @objc_class("NSImageView") fn view_cls() -> Obj
+    @objc("imageViewWithImage:") fn view(cls: Obj, image: Obj) -> Obj
+    @objc_class("NSAlert") fn alert() -> Obj
+    @objc("setMessageText:") fn message(o: Obj, s: Obj)
+    @objc("setInformativeText:") fn detail(o: Obj, s: Obj)
+    @objc("setAccessoryView:") fn accessory(o: Obj, view: Obj)
+    @objc("runModal") fn modal(o: Obj) -> i64
+    @objc("activate") fn activate(o: Obj)
+    @objc("setDelegate:") fn delegate(obj: Obj, owner: Obj)
+    @objc("removeAllItems") fn clear(menu: Obj)
+    @objc("separatorItem") fn separator(cls: Obj) -> Obj
+    @objc("addItem:") fn append(menu: Obj, item: Obj)
+    @objc("setSubtitle:") fn subtitle(item: Obj, text: Obj)
+    @objc("setRepresentedObject:") fn represent(item: Obj, value: Obj)
+    @objc("representedObject") fn represented(item: Obj) -> Option<Obj>
+    @objc("UTF8String") fn utf8(obj: Obj) -> Option<str>
+    @objc_class("NSURL") fn url() -> Obj
+    @objc_class("NSWorkspace") fn workspace() -> Obj
+    @objc("sharedWorkspace") fn shared_space(cls: Obj) -> Obj
+    @objc("URLWithString:") fn as_url(cls: Obj, s: Obj) -> Obj
+    @objc("openURL:") fn open(space: Obj, url: Obj) -> u8
+    @objc_class("NSPasteboard") fn pasteboard() -> Obj
+    @objc("generalPasteboard") fn general(cls: Obj) -> Obj
+    @objc("clearContents") fn erase(pb: Obj) -> i64
+    @objc("setString:forType:") fn copy(pb: Obj, value: Obj, kind: Obj) -> u8
+    @objc_class("NSProcessInfo") fn process() -> Obj
+    @objc("processInfo") fn info(cls: Obj) -> Obj
+    @objc("beginActivityWithOptions:reason:") fn activity(info: Obj, opt: u64, reason: Obj) -> Obj
+    @objc("endActivity:") fn end(info: Obj, token: Obj)
+    @objc_class("NSTask") fn task() -> Obj
+    @objc_class("NSPipe") fn pipe() -> Obj
+    @objc_class("NSMutableArray") fn array() -> Obj
+    @objc("array") fn make_array(cls: Obj) -> Obj
+    @objc("addObject:") fn push(arr: Obj, value: Obj)
+    @objc("fileURLWithPath:") fn file_url(cls: Obj, path: Obj) -> Obj
+    @objc("setExecutableURL:") fn executable(task: Obj, url: Obj)
+    @objc("setArguments:") fn arguments(task: Obj, args: Obj)
+    @objc("setStandardOutput:") fn output(task: Obj, pipe: Obj)
+    @objc("launchAndReturnError:") fn launch(task: Obj, error: u64) -> u8
+    @objc("isRunning") fn running(task: Obj) -> u8
+    @objc("waitUntilExit") fn wait(task: Obj)
+    @objc("terminate") fn stop(task: Obj)
+    @objc("pipe") fn make_pipe(cls: Obj) -> Obj
+    @objc("fileHandleForReading") fn reader(pipe: Obj) -> Obj
+    @objc("availableData") fn read(pipe: Obj) -> Obj
+    @objc("alloc") fn alloc(cls: Obj) -> Obj
+    @objc("initWithData:encoding:") fn decode(obj: Obj, data: Obj, enc: u64) -> Option<Obj>
+    @objc("autorelease") fn autorelease(obj: Obj) -> Obj
+    @objc_class("NSImage") fn image() -> Obj
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn icon(cls: Obj, name: Obj, label: Obj) -> Obj
+    @objc("setImage:") fn set_icon(btn: Obj, icon: Obj)
+    @objc_class("NSTimer") fn timer() -> Obj
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn schedule(cls: Obj, seconds: f64, obj: Obj, sel: u64, info: u64, repeat: u8) -> Obj
+    fn associate(obj: Obj, key: u64, value: Option<Obj>, policy: u64) = "objc_setAssociatedObject"
+    fn get(obj: Obj, key: u64) -> Option<Obj> = "objc_getAssociatedObject"
+    @objc_class("NSApplication") fn application() -> Obj
+    @objc_class("NSStatusBar") fn bar() -> Obj
+    @objc_class("NSMenu") fn menu() -> Obj
+    @objc_class("NSMenuItem") fn item() -> Obj
+    @objc_class("NSObject") fn object() -> Obj
+    @objc_class("NSString") fn string() -> Obj
+    @objc("new") fn new(cls: Obj) -> Obj
+    @objc("stringWithUTF8String:") fn text(cls: Obj, val: std.ffi.CStr) -> Obj
+    @objc("sharedApplication") fn shared(cls: Obj) -> Obj
+    @objc("systemStatusBar") fn system(cls: Obj) -> Obj
+    @objc("statusItemWithLength:") fn status(bar: Obj, length: f64) -> Obj
+    @objc("button") fn button(item: Obj) -> Obj
+    @objc("setMenu:") fn set_menu(item: Obj, menu: Obj)
+    @objc("addItemWithTitle:action:keyEquivalent:") fn add(menu: Obj, text: Obj, sel: u64, key: Obj) -> Obj
+    @objc("setTarget:") fn target(item: Obj, obj: Obj)
+    @objc("setTag:") fn tag(item: Obj, tag: i64)
+    @objc("tag") fn get_tag(item: Obj) -> i64
+    @objc("run") fn run(app: Obj)
+    @objc("terminate:") fn quit(app: Obj, sender: Obj)
+    fn pool() -> u64 = "objc_autoreleasePoolPush"
+    fn drain(pool: u64) = "objc_autoreleasePoolPop"
+    fn selector(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    fn subclass(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair"
+    fn register(cls: Obj) = "objc_registerClassPair"
+    fn method(cls: Obj, sel: u64, cb: std.ffi.CFn<fn(u64,u64,u64) -> ()>, sig: std.ffi.CStr) -> u8 = "class_addMethod"
+    @c_symbol("ota_event") fn callback() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+}
+
+priv fn ns(s: str) -> Obj needs { Mac } {
+    provide { std.mem.Arena } {
+        Mac.text(Mac.string(), std.ffi.CStr.from_str(s) ?? c"")
+    }
+}
+
+priv fn set(owner: Obj, key: std.ffi.CStr, value: Option<Obj>) needs { Mac } {
+    Mac.associate(owner,Mac.selector(key),value,1)
+}
+
+priv fn get(owner: Obj, key: std.ffi.CStr) -> Option<Obj> needs { Mac } {
+    Mac.get(owner,Mac.selector(key))
+}
+
+priv fn text(owner: Obj,key: std.ffi.CStr) -> str needs { Mac } {
+    if get(owner,key) is .Some(s) { return Mac.utf8(s) ?? "" }
+    ""
+}
+
+priv fn add(menu: Obj, owner: Obj, title: str, tag: i64) -> Obj needs { Mac } {
+    let sel = if tag == 0 { 0 } else { Mac.selector(c"choose:") }
+    let item = Mac.add(menu, ns(title), sel, ns(if tag == 8 { "q" } else { "" }))
+    Mac.tag(item, tag)
+    Mac.target(item, owner)
+    item
+}
+
+priv fn render(owner: Obj, menu: Obj) needs { Mac, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    Mac.clear(menu)
+    let online = text(owner,c"otaMessage") == "Online · Tailscale"
+    let _ = add(menu,owner,text(owner,c"otaMessage"),0)
+    if online {
+        let _ = add(menu,owner,"Open Build Library",3)
+        let _ = add(menu,owner,"Copy Private Link",4)
+        let _ = add(menu,owner,"Show QR Code",5)
+    }
+    Mac.append(menu,Mac.separator(Mac.item()))
+    let rows = records(text(owner,c"otaRoot"))
+    let _ = add(menu,owner,if rows.is_empty() { "No saved builds" } else { "Recent builds" },0)
+    for i in 0..std.num.min(rows.len(),4) {
+        let b = rows[i]
+        let valid = b.expiry > (std.sys.Clock.wall().ns / 1000000000).to_f64()
+        let item = add(menu,owner,b.label,if online && valid { 3 } else { 0 })
+        let saved = if valid { stamp(b.saved) } else { "Expired" }
+        Mac.subtitle(item,ns("${b.title} ${b.version} (${b.build}) · $saved"))
+        Mac.represent(item,ns("build/${b.id}"))
+    }
+    Mac.append(menu,Mac.separator(Mac.item()))
+    if online {
+        let awake = get(owner,c"otaAwake").is_some()
+        let _ = add(menu,owner,if awake { "✓ Keep Mac Awake" } else { "Keep Mac Awake" },6)
+    }
+    if get(owner,c"otaServer").is_some() {
+        let _ = add(menu,owner,"Pause Server",2)
+    } else {
+        let _ = add(menu,owner,"Start Server",1)
+    }
+    integration_menu(owner,menu)
+    let _ = add(menu,owner,"Quit iOS OTA",8)
+}
+
+priv fn awake(owner: Obj, enabled: bool) needs { Mac } {
+    let info = Mac.info(Mac.process())
+    if get(owner,c"otaAwake") is .Some(token) {
+        Mac.end(info,token)
+        set(owner,c"otaAwake",.None)
+    } else if enabled {
+        set(owner,c"otaAwake",.Some(Mac.activity(info,0x100000,ns("Serve iOS builds"))))
+    }
+}
+
+priv fn state(owner: Obj, message: str, icon: str) needs { Mac } {
+    set(owner,c"otaMessage",.Some(ns(message)))
+    if get(owner,c"otaStatus") is .Some(item) {
+        Mac.set_icon(Mac.button(item),Mac.icon(Mac.image(),ns(icon),ns("iOS OTA")))
+    }
+}
+
+priv fn shutdown(owner: Obj) needs { Mac } {
+    awake(owner,false)
+    for key in [c"otaProxy",c"otaServer"] {
+        if get(owner,key) is .Some(task) {
+            if Mac.running(task) != 0 { Mac.stop(task) }
+            Mac.wait(task)
+            set(owner,key,.None)
+        }
+    }
+    set(owner,c"otaLink",.None)
+    state(owner,"Server paused","pause.circle")
+}
+
+priv fn launch(path: str, args: Vec<str>, pipe: Option<Obj>) -> Option<Obj> needs { Mac } {
+    let task = Mac.autorelease(Mac.new(Mac.task()))
+    let list = Mac.make_array(Mac.array())
+    for arg in args { Mac.push(list,ns(arg)) }
+    Mac.executable(task,Mac.file_url(Mac.url(),ns(path)))
+    Mac.arguments(task,list)
+    Mac.output(task,pipe ?? Mac.null_device(Mac.file_handle()))
+    if Mac.launch(task,0) == 0 { return .None }
+    .Some(task)
+}
+
+priv const TS: str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+
+priv fn run_tool(path: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(path)
+    cmd.args = move args
+    cmd.timeout_ns = 6000000000
+    let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if result is .Some(out) { return .Some(out.stdout.trim()) }
+    .None
+}
+
+priv fn hostname(data: str) -> str fails { std.json.Bad } {
+    let doc = std.json.Cursor.new(data)
+    if doc.field("BackendState")?.as_str()? != "Running" { return "" }
+    let host = doc.field("Self")?.field("DNSName")?.as_str()?
+    if !host.ends_with(".ts.net.") { return "" }
+    host[0..host.len()-1].clone()
+}
+
+priv fn start(owner: Obj, temporary: bool) -> str needs { Mac, std.sys.Process, std.sys.Fs } {
+    if get(owner,c"otaServer").is_some() { return "" }
+    let root = text(owner,c"otaRoot")
+    let key = std.sys.Fs.read_text("$root/key") ?? ""
+    if key.len() != 48 || !std.enc.is_lower_hex(key) { return "Library key unavailable" }
+    let host = hostname(run_tool(TS,["status","--json"]) ?? "") ?? ""
+    if host.is_empty() { return "Check Tailscale connection" }
+    let .Some(config) = run_tool(TS,["serve","status","--json"]) else { return "Cannot read Serve configuration" }
+    let https = choose_port(config,temporary)
+    if https == 0 { return "No free Tailscale Serve port" }
+    let origin = if https == 443 { "https://$host" } else { "https://$host:$https" }
+    let pipe = Mac.make_pipe(Mac.pipe())
+    let .Some(server_task) = launch(std.sys.Process.self_path() ?? "",["--serve",root,origin.clone()],.Some(pipe)) else { return "Server launch failed" }
+    set(owner,c"otaServer",.Some(server_task))
+    let data = Mac.read(Mac.reader(pipe))
+    let .Some(result) = Mac.decode(Mac.alloc(Mac.string()),data,4) else { return "No server port" }
+    let port = (Mac.utf8(Mac.autorelease(result)) ?? "").trim()
+    if (std.num.parse_u64(port) ?? 0) == 0 { return "Server unavailable" }
+    let .Some(proxy) = launch(TS,["serve","--https=$https",port],.None) else { return "Could not start Tailscale" }
+    set(owner,c"otaProxy",.Some(proxy))
+    set(owner,c"otaOrigin",.Some(ns(origin)))
+    set(owner,c"otaLink",.Some(ns("$origin/$key/")))
+    state(owner,"Starting · Tailscale","arrow.triangle.2.circlepath")
+    ""
+}
+
+priv fn connect(owner: Obj) needs { Mac, std.sys.Process, std.sys.Fs } {
+    let error = start(owner,false)
+    if !error.is_empty() {
+        shutdown(owner)
+        state(owner,error,"exclamationmark.triangle")
+    }
+}
+
+@c_fn("ota_event")
+pub fn event(raw: u64, sel: u64, sender: u64) {
+    provide { Mac, std.sys.Host } {
+        let owner = Obj { raw }
+        let item = Obj { raw: sender }
+        if sel == Mac.selector(c"menuNeedsUpdate:") { return render(owner,item) }
+        if sel == Mac.selector(c"applicationWillTerminate:") { return shutdown(owner) }
+        if sel == Mac.selector(c"tick:") {
+            if get(owner,c"otaServer") is .Some(child) {
+                if get(owner,c"otaProxy") is .Some(proxy) {
+                    if Mac.running(child) == 0 || Mac.running(proxy) == 0 {
+                        shutdown(owner)
+                        state(owner,"Server stopped · Retry","exclamationmark.triangle")
+                    } else if text(owner,c"otaMessage").starts_with("Starting") {
+                        // Verify TLS without putting the private path in argv.
+                        let origin = text(owner,c"otaOrigin")
+                        if ready(origin) {
+                            state(owner,"Online · Tailscale","iphone.radiowaves.left.and.right")
+                        }
+                    }
+                }
+            }
+            return
+        }
+        let command = Mac.get_tag(item)
+        if command >= 10 && command <= 13 { return install_choice(command) }
+        let url = text(owner,c"otaLink")
+        if command == 8 {
+            shutdown(owner)
+            Mac.quit(Mac.shared(Mac.application()),item)
+        } else if command == 1 {
+            connect(owner)
+        } else if command == 2 {
+            shutdown(owner)
+        } else if command == 6 {
+            awake(owner,true)
+        } else if command == 3 && !url.is_empty() {
+            let suffix = if Mac.represented(item) is .Some(value) { Mac.utf8(value) ?? "" } else { "" }
+            let _ = Mac.open(Mac.shared_space(Mac.workspace()),Mac.as_url(Mac.url(),ns("$url$suffix")))
+        } else if command == 5 && !url.is_empty() {
+            qr(url)
+        } else if command == 4 && !url.is_empty() {
+            let pb = Mac.general(Mac.pasteboard())
+            let _ = Mac.erase(pb)
+            let _ = Mac.copy(pb,ns(url),ns("public.utf8-plain-text"))
+        }
+    }
+}
+
+priv fn desktop(root: str) needs { Mac, std.sys.Process, std.sys.Fs } {
+    let pool = Mac.pool()
+    defer Mac.drain(pool)
+    let app = Mac.shared(Mac.application())
+    let cls = Mac.subclass(Mac.object(), c"OTAMenuHost", 0)
+    for name in [c"choose:",c"menuNeedsUpdate:",c"applicationWillTerminate:",c"tick:"] {
+        let ok = Mac.method(cls, Mac.selector(name), Mac.callback(), c"v@:@")
+        assert ok != 0
+    }
+    Mac.register(cls)
+    let owner = Mac.new(cls)
+    Mac.delegate(app,owner)
+    set(owner,c"otaRoot",.Some(ns(root)))
+    let status = Mac.status(Mac.system(Mac.bar()), -1.0)
+    set(owner,c"otaStatus",.Some(status))
+    let menu = Mac.new(Mac.menu())
+    Mac.delegate(menu,owner)
+    Mac.set_menu(status,menu)
+    connect(owner)
+    let _ = Mac.schedule(Mac.timer(),1.0,owner,Mac.selector(c"tick:"),0,1)
+    Mac.run(app)
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host, Mac, Socket } {
+        let args = std.os.args()
+        if args.len() == 3 && args[0] == "--serve" {
+            std.sys.Process.ignore_sigpipe()
+            provide { std.tasks.PoolTasks } { server(args[1],args[2])? }
+        } else {
+            let home = std.sys.Env.var("HOME") ?? ""
+            let root = std.sys.Env.var_non_empty("IOS_OTA_STORE") ?? "$home/Library/Application Support/ios-ota"
+            if args.is_empty() {
+                init_store(root)?
+                desktop(root)
+            } else {
+                cli(args,home,root)?
+            }
+        }
+    }
+}
+
+@repr(C) @derive(Copy)
+priv struct Size { w: f64, h: f64 }
+@repr(C) @derive(Copy)
+priv struct Matrix { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
+
+priv fn qr(url: str) needs { Mac } {
+    let filter = Mac.filter(Mac.filter_cls(),ns("CIQRCodeGenerator"))
+    Mac.put(filter,Mac.encode(ns(url),4),ns("inputMessage"))
+    let scaled = Mac.transform(Mac.output_image(filter), Matrix { a:5.0,b:0.0,c:0.0,d:5.0,tx:0.0,ty:0.0 })
+    let rep = Mac.rep(Mac.rep_cls(),scaled)
+    let image = Mac.autorelease(Mac.init_image(Mac.alloc(Mac.image()),Mac.size(rep)))
+    Mac.add_rep(image,rep)
+    let alert = Mac.autorelease(Mac.new(Mac.alert()))
+    Mac.message(alert,ns("Open Build Library"))
+    Mac.detail(alert,ns("Scan with your iPhone on Tailscale. Keep this code private."))
+    Mac.accessory(alert,Mac.view(Mac.view_cls(),image))
+    Mac.activate(Mac.shared(Mac.application()))
+    let _ = Mac.modal(alert)
+}

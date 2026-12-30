@@ -1,0 +1,145 @@
+namespace relay
+
+priv const HELP: str = """
+    iOS OTA · Private device installs over Tailscale
+
+    ios-ota APP [--minutes N]                  Temporary install link
+    ios-ota --workspace WORKSPACE [--minutes N]
+    ios-ota APP --check                        Package and verify locally
+    ios-ota APP --save LABEL                   Save to the build library
+    ios-ota --list                             List saved builds
+    ios-ota --library [--minutes N]             Serve the saved library
+    ios-ota --install cli|codex|claude|all     Link bundled integrations
+    ios-ota                                    Launch the menu bar app
+
+    APP can be replaced by --workspace WORKSPACE for any build operation.
+    Foreground sessions last 120 minutes by default (1–1440). Ctrl-C stops
+    the session. Treat the URL as private. The library bookmark persists.
+    """
+
+priv fn choose_port(config: str, temporary: bool) -> u64 {
+    if !temporary { return if config.contains("10443") { 0 } else { 10443 } }
+    for port in [443u64,8443u64,9443u64] {
+        if !config.contains("\"$port\"") && !config.contains(":$port\"") { return port }
+    }
+    for port in 10444..10463 {
+        if !config.contains("$port") { return port }
+    }
+    0
+}
+
+priv fn ready(origin: str) -> bool needs { std.sys.Process } {
+    let check = run_tool("/usr/bin/curl",["-q","--noproxy","*","-sI","--max-time","1","$origin/"]) ?? ""
+    check.contains("404") && check.contains("ios-ota-ready")
+}
+
+priv fn alive(owner: Obj) -> bool needs { Mac } {
+    let .Some(proxy) = get(owner,c"otaProxy") else { return false }
+    let .Some(child) = get(owner,c"otaServer") else { return false }
+    Mac.running(proxy) != 0 && Mac.running(child) != 0
+}
+
+priv fn foreground(root: str, temporary: bool, minutes: u64)
+    needs { Mac, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Signals }
+    fails { std.sys.IoError } {
+    let signals = std.sys.Signals.open([.Int,.Term,.Hup])?
+    defer { if (try signals.close()).is_err() { std.sys.Stdio.eprintln("Could not restore signal handling") } }
+    let pool = Mac.pool()
+    defer Mac.drain(pool)
+    let owner = Mac.autorelease(Mac.new(Mac.object()))
+    defer shutdown(owner)
+    set(owner,c"otaRoot",.Some(ns(root)))
+    let error = start(owner,temporary)
+    if !error.is_empty() { fail std.sys.io(.Invalid,error) }
+    let origin = text(owner,c"otaOrigin")
+    let began = std.sys.Clock.now()
+    while !ready(origin) {
+        if !alive(owner) || std.sys.Clock.now()-began > 90000000000 {
+            fail std.sys.io(.Invalid,"HTTPS unavailable. Check Tailscale Serve, DNS and certificates.")
+        }
+        if std.sys.Signals.wait(signals,.Some(250000000))?.is_some() { return }
+    }
+    if !alive(owner) { fail std.sys.io(.Invalid,"Server exited during startup") }
+    let url = text(owner,c"otaLink")
+    std.sys.Stdio.write_out("Verified private HTTPS link for $minutes minutes (Ctrl-C to stop)\n$url\n")?
+    let duration = minutes * 60000000000
+    let started = std.sys.Clock.now()
+    while std.sys.Clock.now()-started < duration {
+        if !alive(owner) { fail std.sys.io(.Invalid,"Server stopped unexpectedly") }
+        if std.sys.Signals.wait(signals,.Some(500000000))?.is_some() { return }
+    }
+}
+
+priv fn lifetime(args: Vec<str>, i: u64) -> u64 fails { std.sys.IoError } {
+    if args.len() == i { return 120 }
+    if args.len() == i+2 && args[i] == "--minutes" {
+        let n = std.num.parse_u64(args[i+1]) ?? 0
+        if n >= 1 && n <= 1440 { return n }
+    }
+    fail std.sys.io(.Invalid,"Expected --minutes 1..1440. See --help.")
+}
+
+priv fn cli(args: Vec<str>, home: str, root: str)
+    needs { Mac, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Signals }
+    fails { std.sys.IoError } {
+    if args.len() == 1 && args[0] == "--list" {
+        for b in records(root) { std.sys.Stdio.write_out("${stamp(b.saved)}  ${b.title} ${b.version} (${b.build})  ${b.label}\n")? }
+        return
+    }
+    if args[0] == "--help" || args[0] == "-h" { return std.sys.Stdio.write_out("$HELP\n")? }
+    if args[0] == "--install" && args.len() == 2 {
+        let kind: i64 = match args[1] {
+            "cli" => 10
+            "codex" => 11
+            "claude" => 12
+            "all" => 13
+            _ => fail std.sys.io(.Invalid,"Expected cli, codex, claude or all")
+        }
+        integrate(home,std.sys.Process.self_path()?,kind)?
+        return std.sys.Stdio.write_out("Installed ${args[1]} in $home. Restart agents to discover new skills.\n")?
+    }
+    if args[0] == "--library" {
+        let minutes = lifetime(args,1)?
+        init_store(root)?
+        return foreground(root,false,minutes)?
+    }
+    let workspace = args[0] == "--workspace"
+    let i: u64 = if workspace { 2 } else { 1 }
+    if args.len() < i || (!workspace && args[0].starts_with("-")) { fail std.sys.io(.Invalid,"See --help") }
+    let check = args.len() == i+1 && args[i] == "--check"
+    let saving = args.len() == i+2 && args[i] == "--save"
+    let label = if saving { args[i+1].trim() } else { "Device build" }
+    if label.is_empty() || label.len() > 480 || label.contains("\n") || label.contains("\r") {
+        fail std.sys.io(.Invalid,"Supply a short single-line label")
+    }
+    let minutes = if check || saving { 0 } else { lifetime(args,i)? }
+    let app = if workspace { product(home,args[1])? } else { absolute_dir(args[0])? }
+    if saving { init_store(root)? }
+    let template = if saving { "$root/.stage.XXXXXXXX" } else { "/private/tmp/ios-ota.XXXXXXXX" }
+    let tmp = tool("/usr/bin/mktemp",["-d",template],"")?
+    defer { if (try std.sys.Fs.remove_tree(tmp)).is_err() { std.sys.Stdio.eprintln("Unable to clean staging folder") } }
+    let row = archive(app,tmp,label)?
+    if saving { save(root,tmp,row)? }
+    let result = if saving { "Saved" } else { "Verified" }
+    std.sys.Stdio.write_out("$result ${row.title} ${row.version} (${row.build}) · ${row.size} bytes\n$app\n")?
+    if minutes > 0 {
+        let isolated = "$tmp/share"
+        init_store(isolated)?
+        save(isolated,tmp,row)?
+        foreground(isolated,true,minutes)?
+    }
+}
+
+test "temporary sessions skip busy routes and reserve the bookmark port" {
+    assert choose_port("{}",false) == 10443
+    assert choose_port(r#"{"TCP":{"10443":{}}}"#,false) == 0
+    assert choose_port(r#"{"TCP":{"10443":{}}}"#,true) == 443
+    assert choose_port(r#"{"TCP":{"443":{},"8443":{}}}"#,true) == 9443
+}
+
+test "invalid timeouts cannot silently start a server" {
+    assert (lifetime(["--library"],1) ?? 0) == 120
+    assert (lifetime(["--library","--minutes","1440"],1) ?? 0) == 1440
+    assert (try lifetime(["--library","--minutes","0"],1)).is_err()
+    assert (try lifetime(["--library","--minutes","1441"],1)).is_err()
+}

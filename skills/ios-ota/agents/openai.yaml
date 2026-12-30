@@ -1,0 +1,4 @@
+interface:
+  display_name: "iOS OTA"
+  short_description: "Deliver signed iOS builds privately over Tailscale"
+  default_prompt: "Use $ios-ota to share my existing signed iPhone build over Tailscale."

@@ -1,0 +1,10 @@
+/build/
+__pycache__/
+.DS_Store
+*.ipa
+*.app/
+*.mobileprovision
+*.xcarchive/
+*.xcresult/
+.env*
+node_modules/
